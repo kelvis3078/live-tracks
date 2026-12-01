@@ -78,7 +78,26 @@ textarea{min-height:88px;resize:vertical}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
 .err{color:var(--red);font-size:14px;margin-top:10px;min-height:1em}
-.note-live{font-size:13px;color:var(--mute)}
+.ms{list-style:none;margin:8px 0 0;padding:0}
+.ms li{position:relative;padding:2px 0 6px 22px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.ms li::before{content:"";position:absolute;left:3px;top:6px;width:9px;height:9px;border-radius:50%;border:2px solid var(--c);background:var(--bg)}
+.ms li::after{content:"";position:absolute;left:8px;top:19px;bottom:-4px;width:2px;background:var(--line)}
+.ms li:last-child::after{display:none}
+.ms li.done{color:var(--mute)}
+.ms li.done::before{background:var(--c)}
+.ms li.now{font-weight:600}
+.ms em{font-style:normal;color:var(--mute);font-size:13px;font-weight:400;white-space:nowrap}
+.ms .earlier{padding-left:22px}
+.ms .earlier::before,.ms .earlier::after{display:none}
+.ms .earlier button{background:none;border:0;color:var(--mute);font:600 13px Figtree,sans-serif;padding:4px 0;cursor:pointer;text-decoration:underline}
+.mrow{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding:4px 0}
+.mrow input[type=checkbox]{width:22px;height:22px;min-height:0;margin:auto;accent-color:var(--green)}
+.mrow .mt{font-size:15px;overflow-wrap:anywhere}
+.mrow.done .mt{color:var(--mute);text-decoration:line-through}
+.mrow .mt em{display:block;font-style:normal;font-size:12px;color:var(--mute);text-decoration:none}
+.mrow button{border:0;background:none;color:var(--mute);font-size:20px;min-height:44px;cursor:pointer}
+.madd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.mempty{color:var(--mute);font-size:14px;padding:4px 0}
 @media(max-width:760px){.lanes{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){
   .band{padding:16px 14px 96px}
@@ -146,8 +165,9 @@ textarea{min-height:88px;resize:vertical}
       <div><label for="fDue">Target date</label><input id="fDue" type="date"></div>
       <div><label for="fPri">Priority</label><select id="fPri"><option>Normal</option><option>High</option></select></div>
     </div>
-    <label for="fNote">Latest update</label>
-    <textarea id="fNote" maxlength="600" placeholder="Where it stands, what's next, or what it's blocked on"></textarea>
+    <label for="fMsNew">Milestones <span style="font-weight:400;color:var(--mute)">— tick each one off as it's done</span></label>
+    <div id="fMs"></div>
+    <div class="madd"><input id="fMsNew" maxlength="300" placeholder="Add the next milestone or update" autocomplete="off"><button type="button" class="btn ghost" id="fMsAdd">Add</button></div>
     <label>Links <span style="font-weight:400;color:var(--mute)">— Google Sheets, Docs, or any https link</span></label>
     <div id="fLinks"></div>
     <button type="button" class="addl" id="fAddLink">+ Add link</button>
@@ -205,6 +225,26 @@ const okUrl=u=>/^https:\/\/[^\s]+$/i.test(u);
 const kindOf=u=>/docs\.google\.com\/spreadsheets/i.test(u)?['k-sheet','S','Google Sheet']:/docs\.google\.com\/document/i.test(u)?['k-doc','D','Google Doc']:/docs\.google\.com\/presentation/i.test(u)?['k-slide','P','Google Slides']:/drive\.google\.com/i.test(u)?['k-drive','G','Drive file']:['','↗',(()=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return 'Link'}})()];
 const linksHtml=t=>{const ls=(Array.isArray(t.links)?t.links:[]).filter(l=>l&&okUrl(String(l.url)));if(!ls.length)return '';return `<div class="links">${ls.map(l=>{const [c,ic,def]=kindOf(String(l.url));return `<a class="lk ${c}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><b>${ic}</b><span>${esc(l.label||def)}</span></a>`}).join('')}</div>`};
 const MAXL=6;
+const expanded=new Set();
+const shortDate=t=>new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short'});
+const updatesOf=t=>Array.isArray(t.updates)&&t.updates.length?t.updates:(t.note?[{text:t.note,at:t.noteAt||t.updatedAt||Date.now(),done:false}]:[]);
+function msHtml(t){
+  const us=updatesOf(t);if(!us.length)return '';
+  const cur=us.findIndex(u=>!u.done);
+  const SHOW=4, open=expanded.has(t.id), skip=open?0:Math.max(0,us.length-SHOW);
+  const li=us.map((u,i)=>i<skip?'':`<li class="${u.done?'done':i===cur?'now':''}">${esc(u.text)} <em>· ${esc(u.done&&u.doneAt?'done '+shortDate(u.doneAt):shortDate(u.at))}</em></li>`).join('');
+  const more=skip?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show ${skip} earlier</button></li>`:(open&&us.length>SHOW?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show less</button></li>`:'');
+  return `<ol class="ms">${more}${li}</ol>`;
+}
+let msDraft=[];
+function drawMs(){
+  $('fMs').innerHTML=msDraft.length?msDraft.map((u,i)=>`<div class="mrow${u.done?' done':''}"><input type="checkbox" data-mi="${i}" ${u.done?'checked':''} aria-label="Mark done"><div class="mt">${esc(u.text)}<em>${u.done&&u.doneAt?'Done '+esc(shortDate(u.doneAt)):'Added '+esc(shortDate(u.at))}</em></div><button type="button" data-mx="${i}" aria-label="Remove milestone">×</button></div>`).join(''):'<div class="mempty">No milestones yet.</div>';
+}
+function addMs(){const v=$('fMsNew').value.trim();if(!v)return false;msDraft.push({text:v,at:Date.now(),done:false,doneAt:null});$('fMsNew').value='';drawMs();return true}
+$('fMsAdd').onclick=()=>{addMs();$('fMsNew').focus()};
+$('fMsNew').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addMs()}});
+$('fMs').addEventListener('change',e=>{const i=e.target.dataset.mi;if(i==null)return;const u=msDraft[i];u.done=e.target.checked;u.doneAt=u.done?Date.now():null;drawMs()});
+$('fMs').addEventListener('click',e=>{const i=e.target.dataset.mx;if(i==null)return;msDraft.splice(+i,1);drawMs()});
 function linkRow(l={}){const d=document.createElement('div');d.className='lrow';d.innerHTML=`<input type="text" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-label="Link URL"><input maxlength="60" placeholder="Label (optional)" aria-label="Link label"><button type="button" aria-label="Remove link">×</button>`;d.children[0].value=l.url||'';d.children[1].value=l.label||'';d.children[2].onclick=()=>{d.remove();$('fAddLink').hidden=false};$('fLinks').appendChild(d);$('fAddLink').hidden=$('fLinks').children.length>=MAXL;return d}
 $('fAddLink').onclick=()=>linkRow().children[0].focus();
 const colorOf=name=>{const i=team.indexOf(name);return i<0?'var(--mute)':COLORS[i%4]};
@@ -253,7 +293,7 @@ function render(){
       <i class="dot"></i>
       <div class="ttl">${esc(t.title)}</div>
       <div class="meta"><span class="st">${esc(t.status)}</span>${t.priority==='High'?'<span class="hi">High priority</span>':''}${t.due?`<span class="${isLate(t)?'late':''}">${isLate(t)?'Overdue · ':'Target '}${esc(fmtDate(t.due))}</span>`:''}</div>
-      ${t.note?`<p class="note">${esc(t.note)} <em>· ${esc(ago(t.noteAt||t.updatedAt))}</em></p>`:''}
+      ${msHtml(t)}
       ${linksHtml(t)}
     </article>`).join('');
     return `<div class="lane" style="--c:${colorOf(p)}"><h2>${esc(p)} <small>${open} open</small></h2><div class="track">${items||'<div class="empty">Nothing on the board yet.</div>'}</div></div>`;
@@ -272,6 +312,7 @@ function render(){
 
 document.addEventListener('click',e=>{
   if(e.target.closest('a.lk'))return;
+  const x=e.target.closest('[data-exp]');if(x){const id=x.dataset.exp;expanded.has(id)?expanded.delete(id):expanded.add(id);render();return}
   const f=e.target.closest('[data-f]');if(f){filter=f.dataset.f;render();return}
   if(e.target.id==='oldBtn'){showOld=!showOld;render();return}
   if(e.target.id==='setupBtn'){openTeam();return}
@@ -294,7 +335,7 @@ function openTask(t){
   $('fStatus').value=t?.status||'Not started';
   $('fDue').value=t?.due||'';
   $('fPri').value=t?.priority||'Normal';
-  $('fNote').value=t?.note||'';
+  msDraft=t?updatesOf(t).map(u=>({...u})):[];$('fMsNew').value='';drawMs();
   $('fLinks').innerHTML='';
   (Array.isArray(t?.links)?t.links:[]).slice(0,MAXL).forEach(l=>linkRow(l));
   $('fAddLink').hidden=$('fLinks').children.length>=MAXL;
@@ -323,10 +364,11 @@ $('pform').addEventListener('submit',async e=>{
 $('form').addEventListener('submit',async e=>{
   e.preventDefault();if(!canWrite)return;
   const title=$('fTitle').value.trim();if(!title){$('fErr').textContent='Give the task a name.';return}
-  const now=Date.now(), note=$('fNote').value.trim(), status=$('fStatus').value;
+  addMs();
+  const status=$('fStatus').value;
   const links=[];
   for(const r of $('fLinks').children){let url=r.children[0].value.trim();const label=r.children[1].value.trim();if(!url)continue;if(/^http:\/\//i.test(url))url='https://'+url.slice(7);else if(!/^https:\/\//i.test(url))url='https://'+url;if(!okUrl(url)){$('fErr').textContent='One of the links doesn’t look right — paste the full address.';r.children[0].focus();return}links.push({url,label})}
-  const data={title,owner:$('fOwner').value,status,due:$('fDue').value,priority:$('fPri').value,note,links};
+  const data={title,owner:$('fOwner').value,status,due:$('fDue').value,priority:$('fPri').value,updates:msDraft,links};
   $('fSave').disabled=true;
   try{await (editing?api('PUT','/api/tasks/'+encodeURIComponent(editing.id),data):api('POST','/api/tasks',data));closeAll();load()}
   catch(err){$('fErr').textContent=err.message}

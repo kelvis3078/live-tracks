@@ -61,14 +61,22 @@ function cleanTask(b, prev) {
   if (!title) return null;
   const status = STATUSES.includes(b.status) ? b.status : 'Not started';
   const due = /^\d{4}-\d{2}-\d{2}$/.test(b.due || '') ? b.due : '';
-  const note = str(b.note, 600);
+  const updates = (Array.isArray(b.updates) ? b.updates : []).slice(-40).map(u => {
+    const text = str(u && u.text, 300);
+    if (!text) return null;
+    let at = Number(u.at); if (!Number.isFinite(at) || at < 1.5e12 || at > now + 6e4) at = now;
+    const done = !!(u && u.done);
+    let doneAt = Number(u.doneAt); if (!done) doneAt = null; else if (!Number.isFinite(doneAt) || doneAt < 1.5e12 || doneAt > now + 6e4) doneAt = now;
+    return { text, at, done, doneAt };
+  }).filter(Boolean);
+  const note = updates.length ? '' : str(b.note, 600);
   const links = (Array.isArray(b.links) ? b.links : []).slice(0, 6)
     .map(l => ({ url: str(l && l.url, 600), label: str(l && l.label, 60) }))
     .filter(l => /^https:\/\/\S+$/i.test(l.url));
   return {
     title, owner: str(b.owner, 40), status, due,
     priority: b.priority === 'High' ? 'High' : 'Normal',
-    note, links,
+    note, links, updates,
     noteAt: !prev || note !== (prev.note || '') ? now : (prev.noteAt || prev.updatedAt || now),
     doneAt: status === 'Done' ? (prev && prev.status === 'Done' ? prev.doneAt || now : now) : null,
     createdAt: prev ? prev.createdAt || now : now,
