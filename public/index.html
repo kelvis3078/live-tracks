@@ -79,6 +79,19 @@ textarea{min-height:88px;resize:vertical}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
 .err{color:var(--red);font-size:14px;margin-top:10px;min-height:1em}
+.now{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-top:6px;font-size:15px;line-height:1.4}
+.now .nl{flex:none;font-size:12px;font-weight:800;color:var(--ink);border:1.5px solid var(--c);border-radius:4px;padding:0 6px;line-height:1.5}
+.now .nt{flex:1 1 180px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.now .nd{font-size:13px;color:var(--mute);white-space:nowrap}
+.now .nd.mlate{color:var(--red);font-weight:600}
+.now.alldone .nt{color:var(--mute)}
+.det{display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;padding:0 10px;min-height:40px;border:1.5px solid var(--line);border-radius:10px;background:none;color:var(--mute);font:500 14px Figtree,sans-serif;cursor:pointer;text-align:left}
+.det:hover{border-color:var(--ink)}
+.det .chev{margin-left:auto;font-weight:700;color:var(--ink)}
+.det .chev::after{content:" ▾"}.det[aria-expanded=true] .chev::after{content:" ▴"}
+.pbar{flex:none;width:44px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--c)}
+.detail{margin-top:6px;padding:4px 0 2px}
 .ms{list-style:none;margin:8px 0 0;padding:0}
 .ms li{position:relative;padding:2px 0 6px 22px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .ms li::before{content:"";position:absolute;left:3px;top:6px;width:9px;height:9px;border-radius:50%;border:2px solid var(--c);background:var(--bg)}
@@ -241,12 +254,24 @@ function msMeta(u){
   if(u.due)return `<em class="${msLate(u)?'mlate':''}">· ${msLate(u)?'overdue, was due':'close by'} ${esc(fmtDate(u.due))}</em>`;
   return `<em>· added ${esc(shortDate(u.at))}</em>`;
 }
-function msHtml(t){
+function cardBody(t){
+  const us=updatesOf(t), ls=(Array.isArray(t.links)?t.links:[]).filter(l=>l&&okUrl(String(l.url)));
+  const done=us.filter(u=>u.done).length, cur=us.find(u=>!u.done), open=expanded.has(t.id);
+  let now='';
+  if(cur)now=`<div class="now"><span class="nl">Now</span><span class="nt">${esc(cur.text)}</span>${cur.due?`<span class="nd${msLate(cur)?' mlate':''}">${msLate(cur)?'Overdue · ':'by '}${esc(fmtDate(cur.due))}</span>`:''}</div>`;
+  else if(us.length)now=`<div class="now alldone"><span class="nl">✓</span><span class="nt">All ${us.length} milestones done</span></div>`;
+  const bits=[];if(us.length)bits.push(`${done}/${us.length} milestones`);if(ls.length)bits.push(`${ls.length} link${ls.length>1?'s':''}`);
+  const prog=us.length?`<span class="pbar" aria-hidden="true"><i style="width:${Math.round(done/us.length*100)}%"></i></span>`:'';
+  const btn=bits.length?`<button type="button" class="det" data-exp="${esc(t.id)}" aria-expanded="${open}">${prog}<span>${bits.join(' · ')}</span><span class="chev">${open?'Hide':'Details'}</span></button>`:'';
+  const body=open?`<div class="detail">${msHtml(t,true)}${linksHtml(t)}</div>`:'';
+  return now+btn+body;
+}
+function msHtml(t,all){
   const us=updatesOf(t);if(!us.length)return '';
   const cur=us.findIndex(u=>!u.done);
-  const SHOW=4, open=expanded.has(t.id), skip=open?0:Math.max(0,us.length-SHOW);
+  const SHOW=4, open=all||expanded.has(t.id), skip=open?0:Math.max(0,us.length-SHOW);
   const li=us.map((u,i)=>i<skip?'':`<li class="${u.done?'done':i===cur?'now':''}">${esc(u.text)} ${msMeta(u)}</li>`).join('');
-  const more=skip?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show ${skip} earlier</button></li>`:(open&&us.length>SHOW?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show less</button></li>`:'');
+  const more=all?'':skip?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show ${skip} earlier</button></li>`:(open&&us.length>SHOW?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show less</button></li>`:'');
   return `<ol class="ms">${more}${li}</ol>`;
 }
 let msDraft=[];
@@ -313,8 +338,7 @@ function render(){
       <i class="dot"></i>
       <div class="ttl">${esc(t.title)}</div>
       <div class="meta"><span class="st">${esc(t.status)}</span>${t.priority==='High'?'<span class="hi">High priority</span>':''}${t.due?`<span class="${isLate(t)?'late':''}">${isLate(t)?'Overdue · ':'Target '}${esc(fmtDate(t.due))}</span>`:''}</div>
-      ${msHtml(t)}
-      ${linksHtml(t)}
+      ${cardBody(t)}
     </article>`).join('');
     return `<div class="lane" style="--c:${colorOf(p)}"><h2>${esc(p)} <small>${open} open</small></h2><div class="track">${items||'<div class="empty">Nothing on the board yet.</div>'}</div></div>`;
   }).join('');
