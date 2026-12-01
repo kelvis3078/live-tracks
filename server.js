@@ -67,7 +67,8 @@ function cleanTask(b, prev) {
     let at = Number(u.at); if (!Number.isFinite(at) || at < 1.5e12 || at > now + 6e4) at = now;
     const done = !!(u && u.done);
     let doneAt = Number(u.doneAt); if (!done) doneAt = null; else if (!Number.isFinite(doneAt) || doneAt < 1.5e12 || doneAt > now + 6e4) doneAt = now;
-    return { text, at, done, doneAt };
+    const due = /^\d{4}-\d{2}-\d{2}$/.test((u && u.due) || '') ? u.due : '';
+    return { text, at, done, doneAt, due };
   }).filter(Boolean);
   const note = updates.length ? '' : str(b.note, 600);
   const links = (Array.isArray(b.links) ? b.links : []).slice(0, 6)

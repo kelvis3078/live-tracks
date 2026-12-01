@@ -93,10 +93,15 @@ textarea{min-height:88px;resize:vertical}
 .mrow{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding:4px 0}
 .mrow input[type=checkbox]{width:22px;height:22px;min-height:0;margin:auto;accent-color:var(--green)}
 .mrow .mt{font-size:15px;overflow-wrap:anywhere}
-.mrow.done .mt{color:var(--mute);text-decoration:line-through}
+.mrow.done .mt{color:var(--mute)}.mrow.done .mtx{text-decoration:line-through}
 .mrow .mt em{display:block;font-style:normal;font-size:12px;color:var(--mute);text-decoration:none}
 .mrow button{border:0;background:none;color:var(--mute);font-size:20px;min-height:44px;cursor:pointer}
-.madd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.madd{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;margin-top:8px}.mdue.mnew{margin:0}
+.mdue{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px;color:var(--mute)}
+.mdue input{width:auto;min-height:36px;padding:4px 8px;font-size:14px}
+.mrow.done .mdue{opacity:.7}
+.ms em.mlate{color:var(--red);font-weight:600}
+@media(max-width:600px){.madd{grid-template-columns:minmax(0,1fr) auto}.madd .mnew{grid-row:2;grid-column:1/-1}}
 .mempty{color:var(--mute);font-size:14px;padding:4px 0}
 @media(max-width:760px){.lanes{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){
@@ -167,7 +172,7 @@ textarea{min-height:88px;resize:vertical}
     </div>
     <label for="fMsNew">Milestones <span style="font-weight:400;color:var(--mute)">— tick each one off as it's done</span></label>
     <div id="fMs"></div>
-    <div class="madd"><input id="fMsNew" maxlength="300" placeholder="Add the next milestone or update" autocomplete="off"><button type="button" class="btn ghost" id="fMsAdd">Add</button></div>
+    <div class="madd"><input id="fMsNew" maxlength="300" placeholder="Add the next milestone or update" autocomplete="off"><span class="mdue mnew"><span>Close by</span><input id="fMsDue" type="date" aria-label="Closure date for new milestone"></span><button type="button" class="btn ghost" id="fMsAdd">Add</button></div>
     <label>Links <span style="font-weight:400;color:var(--mute)">— Google Sheets, Docs, or any https link</span></label>
     <div id="fLinks"></div>
     <button type="button" class="addl" id="fAddLink">+ Add link</button>
@@ -228,22 +233,28 @@ const MAXL=6;
 const expanded=new Set();
 const shortDate=t=>new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short'});
 const updatesOf=t=>Array.isArray(t.updates)&&t.updates.length?t.updates:(t.note?[{text:t.note,at:t.noteAt||t.updatedAt||Date.now(),done:false}]:[]);
+const msLate=u=>!u.done&&u.due&&new Date(u.due+'T00:00:00')<today();
+function msMeta(u){
+  if(u.done)return `<em>· done ${esc(shortDate(u.doneAt||u.at))}${u.due?' (target '+esc(fmtDate(u.due))+')':''}</em>`;
+  if(u.due)return `<em class="${msLate(u)?'mlate':''}">· ${msLate(u)?'overdue, was due':'close by'} ${esc(fmtDate(u.due))}</em>`;
+  return `<em>· added ${esc(shortDate(u.at))}</em>`;
+}
 function msHtml(t){
   const us=updatesOf(t);if(!us.length)return '';
   const cur=us.findIndex(u=>!u.done);
   const SHOW=4, open=expanded.has(t.id), skip=open?0:Math.max(0,us.length-SHOW);
-  const li=us.map((u,i)=>i<skip?'':`<li class="${u.done?'done':i===cur?'now':''}">${esc(u.text)} <em>· ${esc(u.done&&u.doneAt?'done '+shortDate(u.doneAt):shortDate(u.at))}</em></li>`).join('');
+  const li=us.map((u,i)=>i<skip?'':`<li class="${u.done?'done':i===cur?'now':''}">${esc(u.text)} ${msMeta(u)}</li>`).join('');
   const more=skip?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show ${skip} earlier</button></li>`:(open&&us.length>SHOW?`<li class="earlier"><button type="button" data-exp="${esc(t.id)}">Show less</button></li>`:'');
   return `<ol class="ms">${more}${li}</ol>`;
 }
 let msDraft=[];
 function drawMs(){
-  $('fMs').innerHTML=msDraft.length?msDraft.map((u,i)=>`<div class="mrow${u.done?' done':''}"><input type="checkbox" data-mi="${i}" ${u.done?'checked':''} aria-label="Mark done"><div class="mt">${esc(u.text)}<em>${u.done&&u.doneAt?'Done '+esc(shortDate(u.doneAt)):'Added '+esc(shortDate(u.at))}</em></div><button type="button" data-mx="${i}" aria-label="Remove milestone">×</button></div>`).join(''):'<div class="mempty">No milestones yet.</div>';
+  $('fMs').innerHTML=msDraft.length?msDraft.map((u,i)=>`<div class="mrow${u.done?' done':''}"><input type="checkbox" data-mi="${i}" ${u.done?'checked':''} aria-label="Mark done"><div class="mt"><span class="mtx">${esc(u.text)}</span><em>${u.done&&u.doneAt?'Done '+esc(shortDate(u.doneAt)):'Added '+esc(shortDate(u.at))}</em><span class="mdue"><span>Close by</span><input type="date" data-md="${i}" value="${esc(u.due||'')}" aria-label="Closure date"></span></div><button type="button" data-mx="${i}" aria-label="Remove milestone">×</button></div>`).join(''):'<div class="mempty">No milestones yet.</div>';
 }
-function addMs(){const v=$('fMsNew').value.trim();if(!v)return false;msDraft.push({text:v,at:Date.now(),done:false,doneAt:null});$('fMsNew').value='';drawMs();return true}
+function addMs(){const v=$('fMsNew').value.trim();if(!v)return false;msDraft.push({text:v,at:Date.now(),done:false,doneAt:null,due:$('fMsDue').value});$('fMsNew').value='';$('fMsDue').value='';drawMs();return true}
 $('fMsAdd').onclick=()=>{addMs();$('fMsNew').focus()};
 $('fMsNew').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addMs()}});
-$('fMs').addEventListener('change',e=>{const i=e.target.dataset.mi;if(i==null)return;const u=msDraft[i];u.done=e.target.checked;u.doneAt=u.done?Date.now():null;drawMs()});
+$('fMs').addEventListener('change',e=>{if(e.target.dataset.md!=null){msDraft[e.target.dataset.md].due=e.target.value;return}const i=e.target.dataset.mi;if(i==null)return;const u=msDraft[i];u.done=e.target.checked;u.doneAt=u.done?Date.now():null;drawMs()});
 $('fMs').addEventListener('click',e=>{const i=e.target.dataset.mx;if(i==null)return;msDraft.splice(+i,1);drawMs()});
 function linkRow(l={}){const d=document.createElement('div');d.className='lrow';d.innerHTML=`<input type="text" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-label="Link URL"><input maxlength="60" placeholder="Label (optional)" aria-label="Link label"><button type="button" aria-label="Remove link">×</button>`;d.children[0].value=l.url||'';d.children[1].value=l.label||'';d.children[2].onclick=()=>{d.remove();$('fAddLink').hidden=false};$('fLinks').appendChild(d);$('fAddLink').hidden=$('fLinks').children.length>=MAXL;return d}
 $('fAddLink').onclick=()=>linkRow().children[0].focus();
@@ -335,7 +346,7 @@ function openTask(t){
   $('fStatus').value=t?.status||'Not started';
   $('fDue').value=t?.due||'';
   $('fPri').value=t?.priority||'Normal';
-  msDraft=t?updatesOf(t).map(u=>({...u})):[];$('fMsNew').value='';drawMs();
+  msDraft=t?updatesOf(t).map(u=>({...u})):[];$('fMsNew').value='';$('fMsDue').value='';drawMs();
   $('fLinks').innerHTML='';
   (Array.isArray(t?.links)?t.links:[]).slice(0,MAXL).forEach(l=>linkRow(l));
   $('fAddLink').hidden=$('fLinks').children.length>=MAXL;
