@@ -25,6 +25,7 @@ h1{font-weight:800;font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0;text
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip i{width:10px;height:10px;border-radius:50%;background:var(--c)}
 .spacer{flex:1}
+.whotag{font-size:14px;font-weight:600;color:var(--mute);white-space:nowrap}
 .btn{border:0;background:var(--ink);color:var(--bg);font:600 15px Figtree,sans-serif;padding:0 18px;min-height:44px;border-radius:10px;cursor:pointer}
 .btn.ghost{background:none;color:var(--ink);border:1.5px solid var(--line)}
 .btn.danger{background:var(--red);color:#fff}
@@ -139,7 +140,7 @@ textarea{min-height:88px;resize:vertical}
       <h1>Live Tracks</h1>
       <p class="sub" id="sub">Loading the latest updates…</p>
     </div>
-    <div style="display:flex;gap:8px"><button class="btn ghost" id="unlockBtn" hidden>Unlock editing</button><button class="btn" id="addBtn" hidden>+ Add task</button></div>
+    <div style="display:flex;gap:8px;align-items:center"><span class="whotag" id="whoTag" hidden></span><button class="btn ghost" id="unlockBtn" hidden>Unlock editing</button><button class="btn" id="addBtn" hidden>+ Add task</button></div>
   </div>
 
 
@@ -203,8 +204,8 @@ textarea{min-height:88px;resize:vertical}
 <div class="veil" id="pveil" role="dialog" aria-modal="true" aria-labelledby="pTitle">
   <form class="sheet" id="pform">
     <h3 id="pTitle">Unlock editing</h3>
-    <p class="sub" style="margin:0">Enter the team passcode. This device stays unlocked until you lock it.</p>
-    <label for="pCode">Passcode</label>
+    <p class="sub" style="margin:0">Enter your personal code. You’ll be able to edit your own tasks, and this device stays unlocked until you lock it.</p>
+    <label for="pCode">Your code</label>
     <input id="pCode" type="password" inputmode="numeric" autocomplete="current-password" maxlength="40">
     <div class="err" id="pErr"></div>
     <div class="acts">
@@ -221,7 +222,7 @@ const ORDER={'Blocked':0,'In progress':1,'Not started':2,'Done':3};
 const SCLASS={'Blocked':'s-blocked','In progress':'s-progress','Not started':'s-todo','Done':'s-done'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let pass='', canWrite=false, editable=true, team=[], tasks=[], filter='All', showOld=false, editing=null, loaded=false, teamLoaded=false;
+let pass='', me={admin:false,name:''}, canWrite=false, editable=true, team=[], tasks=[], filter='All', showOld=false, editing=null, loaded=false, teamLoaded=false;
 
 const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
 const fmtDate=s=>{if(!s)return '';const d=new Date(s+'T00:00:00');return d.toLocaleDateString(undefined,{day:'numeric',month:'short'})};
@@ -264,12 +265,16 @@ function linkRow(l={}){const d=document.createElement('div');d.className='lrow';
 $('fAddLink').onclick=()=>linkRow().children[0].focus();
 const colorOf=name=>{const i=team.indexOf(name);return i<0?'var(--mute)':COLORS[i%4]};
 try{pass=localStorage.getItem('lt-pass')||''}catch(e){}
+try{me=JSON.parse(localStorage.getItem('lt-who')||'null')||me}catch(e){}
 canWrite=!!pass;
-function setPass(p){pass=p;canWrite=!!p;try{p?localStorage.setItem('lt-pass',p):localStorage.removeItem('lt-pass')}catch(e){}}
+const norm=n=>String(n||'').trim().toLowerCase();
+const isAdmin=()=>canWrite&&me.admin;
+const canEditTask=t=>canWrite&&(me.admin||norm(t.owner)===norm(me.name));
+function setPass(p,who){pass=p;canWrite=!!p;me=p&&who?{admin:!!who.admin,name:String(who.name||'')}:{admin:false,name:''};try{if(p){localStorage.setItem('lt-pass',p);localStorage.setItem('lt-who',JSON.stringify(me))}else{localStorage.removeItem('lt-pass');localStorage.removeItem('lt-who')}}catch(e){}}
 async function api(method,url,body){
   const r=await fetch(url,{method,headers:{'Content-Type':'application/json','x-passcode':pass},body:body?JSON.stringify(body):undefined});
   let j={};try{j=await r.json()}catch(e){}
-  if(r.status===401){setPass('');render();throw new Error('The passcode has changed. Unlock editing again.')}
+  if(r.status===401){setPass('');render();throw new Error('Your code no longer works. Unlock editing again.')}
   if(!r.ok)throw new Error(j.error||'Something went wrong. Please try again.');
   return j;
 }
@@ -304,7 +309,7 @@ function render(){
     const open=mine.filter(t=>t.status!=='Done').length;
     mine=mine.filter(t=>{const old=t.status==='Done'&&(t.doneAt||t.updatedAt||0)<oldCut;if(old&&!showOld){hiddenOld++;return false}return true});
     mine.sort((a,b)=>ORDER[a.status]-ORDER[b.status]||(b.priority==='High')-(a.priority==='High')||(a.due||'9').localeCompare(b.due||'9'));
-    const items=mine.map(t=>`<article class="stn ${SCLASS[t.status]||'s-todo'}${canWrite?' edit':''}" data-id="${esc(t.id)}" ${canWrite?'tabindex="0" role="button"':''}>
+    const items=mine.map(t=>`<article class="stn ${SCLASS[t.status]||'s-todo'}${canEditTask(t)?' edit':''}" data-id="${esc(t.id)}" ${canEditTask(t)?'tabindex="0" role="button"':''}>
       <i class="dot"></i>
       <div class="ttl">${esc(t.title)}</div>
       <div class="meta"><span class="st">${esc(t.status)}</span>${t.priority==='High'?'<span class="hi">High priority</span>':''}${t.due?`<span class="${isLate(t)?'late':''}">${isLate(t)?'Overdue · ':'Target '}${esc(fmtDate(t.due))}</span>`:''}</div>
@@ -316,12 +321,15 @@ function render(){
   if(hiddenOld||showOld)$('lanes').insertAdjacentHTML('beforeend',`<div><button class="more" id="oldBtn">${showOld?'Hide older completed tasks':`Show ${hiddenOld} completed task${hiddenOld>1?'s':''} older than 2 weeks`}</button></div>`);
 
   let n='';
-  if(teamLoaded&&!team.length)n=canWrite?`<div class="msg"><h3>Set up your team</h3><p class="sub" style="margin:0 0 12px">Add the four names first, then everyone can add their tasks.</p><button class="btn" id="setupBtn">Add team names</button></div>`:`<div class="msg"><h3>The board is being set up</h3><p class="sub" style="margin:0">Team members: tap “Unlock editing” to add names and tasks.</p></div>`;
+  if(teamLoaded&&!team.length)n=isAdmin()?`<div class="msg"><h3>Set up your team</h3><p class="sub" style="margin:0 0 12px">Add the four names first, then everyone can add their tasks.</p><button class="btn" id="setupBtn">Add team names</button></div>`:`<div class="msg"><h3>The board is being set up</h3><p class="sub" style="margin:0">The admin needs to add the team names first.</p></div>`;
+  else if(canWrite&&!me.admin&&teamLoaded&&!team.some(x=>norm(x)===norm(me.name)))n=`<div class="msg"><h3>Your name isn’t on the board yet</h3><p class="sub" style="margin:0">Your code is set up for “${esc(me.name)}”, but the team list doesn’t have that name. Ask the admin to add it exactly as shown.</p></div>`;
   else if(loaded&&!tasks.length&&canWrite)n=`<div class="msg"><h3>No tasks yet</h3><p class="sub" style="margin:0">Use “Add task” to put the first piece of work on the board.</p></div>`;
   $('notice').innerHTML=n;
   $('addBtn').hidden=!canWrite||!team.length;
-  $('teamBtn').hidden=!canWrite;
+  $('teamBtn').hidden=!isAdmin();
   $('lockBtn').hidden=!canWrite;
+  $('whoTag').hidden=!canWrite;
+  $('whoTag').textContent=canWrite?(me.admin?'Editing as admin':'Editing as '+(me.name||'team member')):'';
   $('unlockBtn').hidden=canWrite||!editable;
 }
 
@@ -331,7 +339,7 @@ document.addEventListener('click',e=>{
   const f=e.target.closest('[data-f]');if(f){filter=f.dataset.f;render();return}
   if(e.target.id==='oldBtn'){showOld=!showOld;render();return}
   if(e.target.id==='setupBtn'){openTeam();return}
-  const s=e.target.closest('.stn.edit');if(s)openTask(tasks.find(t=>t.id===s.dataset.id));
+  const s=e.target.closest('.stn.edit');if(s){const t=tasks.find(t=>t.id===s.dataset.id);if(t&&canEditTask(t))openTask(t)}
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeAll();return}
@@ -347,6 +355,8 @@ function openTask(t){
   $('fOwner').innerHTML=team.map(n=>`<option>${esc(n)}</option>`).join('')+(t&&!team.includes(t.owner)?`<option>${esc(t.owner||'Unassigned')}</option>`:'');
   $('fTitle').value=t?.title||'';
   $('fOwner').value=t?.owner||(filter!=='All'&&team.includes(filter)?filter:team[0]||'');
+  if(!me.admin){const mine=t?t.owner:(team.find(x=>norm(x)===norm(me.name))||me.name);$('fOwner').innerHTML=`<option>${esc(mine)}</option>`;$('fOwner').value=mine}
+  $('fOwner').disabled=!me.admin;
   $('fStatus').value=t?.status||'Not started';
   $('fDue').value=t?.due||'';
   $('fPri').value=t?.priority||'Normal';
@@ -371,7 +381,7 @@ $('pform').addEventListener('submit',async e=>{
   $('pGo').disabled=true;
   try{const r=await fetch('/api/unlock',{method:'POST',headers:{'x-passcode':code}});let j={};try{j=await r.json()}catch(_){}
     if(!r.ok){$('pErr').textContent=j.error||'Wrong passcode.';return}
-    setPass(code);closeAll();render();
+    setPass(code,j);closeAll();render();
   }catch(_){$('pErr').textContent='Can’t reach the tracker. Check your connection.'}
   finally{$('pGo').disabled=false}
 });
@@ -400,7 +410,7 @@ function openTeam(){
   $('tFields').innerHTML=names.slice(0,4).map((n,i)=>`<label for="tm${i}">Member ${i+1}</label><input id="tm${i}" maxlength="40" value="${esc(n)}">`).join('');
   $('tErr').textContent='';$('tveil').classList.add('open');$('tm0').focus();
 }
-$('teamBtn').onclick=openTeam;$('tCancel').onclick=closeAll;
+$('teamBtn').onclick=()=>{if(isAdmin())openTeam()};$('tCancel').onclick=closeAll;
 $('tform').addEventListener('submit',async e=>{
   e.preventDefault();if(!canWrite)return;
   const names=[0,1,2,3].map(i=>$('tm'+i).value.trim()).filter(Boolean);
@@ -411,6 +421,7 @@ $('tform').addEventListener('submit',async e=>{
 });
 
 render();
+if(pass)fetch('/api/unlock',{method:'POST',headers:{'x-passcode':pass}}).then(async r=>{if(r.status===401){setPass('');render();return}if(r.ok){const j=await r.json();setPass(pass,j);render()}}).catch(()=>{});
 load();
 setInterval(()=>{if(!document.hidden)load()},8000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});

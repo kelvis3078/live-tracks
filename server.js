@@ -6,6 +6,10 @@ const { Pool } = require('pg');
 
 const PORT = process.env.PORT || 10000;
 const PASSCODE = String(process.env.EDIT_PASSCODE || '');
+// Per-person codes: USER_CODES='{"1000":"Anmol","1001":"Prashant"}' — each can edit only tasks they own.
+let USER_CODES = {};
+try { USER_CODES = JSON.parse(process.env.USER_CODES || '{}') || {}; } catch (e) { console.warn('USER_CODES is not valid JSON'); }
+const norm = n => String(n || '').trim().toLowerCase();
 if (!process.env.DATABASE_URL) console.warn('DATABASE_URL is not set');
 if (!PASSCODE) console.warn('EDIT_PASSCODE is not set — editing is disabled');
 
@@ -34,21 +38,30 @@ app.use((req, res, next) => {
 // ---- passcode check with simple brute-force throttling ----
 const fails = new Map(); // ip -> {n, until}
 function ipOf(req) { return (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(); }
-function passOk(given) {
-  if (!PASSCODE) return false;
-  const a = crypto.createHash('sha256').update(String(given || '')).digest();
-  const b = crypto.createHash('sha256').update(PASSCODE).digest();
+function same(x, y) {
+  const a = crypto.createHash('sha256').update(String(x || '')).digest();
+  const b = crypto.createHash('sha256').update(String(y || '')).digest();
   return crypto.timingSafeEqual(a, b);
 }
+function whoIs(given) {
+  if (!given) return null;
+  let who = null;
+  if (PASSCODE && same(given, PASSCODE)) who = { admin: true, name: '' };
+  for (const [code, name] of Object.entries(USER_CODES)) if (same(given, code) && !who) who = { admin: false, name: String(name) };
+  return who;
+}
+const mayEdit = (who, owner) => who.admin || norm(owner) === norm(who.name);
 function requireEdit(req, res, next) {
   const ip = ipOf(req), f = fails.get(ip);
   if (f && f.until > Date.now()) return res.status(429).json({ error: 'Too many wrong attempts. Try again in a few minutes.' });
-  if (!passOk(req.get('x-passcode'))) {
+  const who = whoIs(req.get('x-passcode'));
+  if (!who) {
     const n = (f && f.until > Date.now() - 15 * 60e3 ? f.n : 0) + 1;
     fails.set(ip, { n, until: n >= 8 ? Date.now() + 10 * 60e3 : 0 });
     return res.status(401).json({ error: 'Wrong passcode.' });
   }
   fails.delete(ip);
+  req.who = who;
   next();
 }
 
@@ -98,16 +111,17 @@ app.get('/api/state', async (req, res) => {
     res.json({
       team: c.rows[0] ? c.rows[0].value.members || [] : [],
       tasks: t.rows.map(r => ({ ...r.data, id: r.id })),
-      editable: !!PASSCODE,
+      editable: !!PASSCODE || Object.keys(USER_CODES).length > 0,
     });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load.' }); }
 });
 
-app.post('/api/unlock', requireEdit, (req, res) => res.json({ ok: true }));
+app.post('/api/unlock', requireEdit, (req, res) => res.json({ ok: true, admin: req.who.admin, name: req.who.name }));
 
 app.post('/api/tasks', requireEdit, async (req, res) => {
   const data = cleanTask(req.body || {}, null);
   if (!data) return res.status(400).json({ error: 'Give the task a name.' });
+  if (!req.who.admin) data.owner = req.who.name;
   const id = crypto.randomBytes(9).toString('base64url');
   try {
     const n = await pool.query('SELECT count(*)::int AS n FROM tasks');
@@ -121,19 +135,26 @@ app.put('/api/tasks/:id', requireEdit, async (req, res) => {
   try {
     const cur = await pool.query('SELECT data FROM tasks WHERE id=$1', [req.params.id]);
     if (!cur.rows[0]) return res.status(404).json({ error: 'That task no longer exists.' });
+    if (!mayEdit(req.who, cur.rows[0].data.owner)) return res.status(403).json({ error: 'You can only edit your own tasks.' });
     const data = cleanTask(req.body || {}, cur.rows[0].data);
     if (!data) return res.status(400).json({ error: 'Give the task a name.' });
+    if (!req.who.admin) data.owner = cur.rows[0].data.owner;
     await pool.query('UPDATE tasks SET data=$2, updated_at=$3 WHERE id=$1', [req.params.id, data, data.updatedAt]);
     res.json({ ok: true });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not save.' }); }
 });
 
 app.delete('/api/tasks/:id', requireEdit, async (req, res) => {
-  try { await pool.query('DELETE FROM tasks WHERE id=$1', [req.params.id]); res.json({ ok: true }); }
+  try {
+    const cur = await pool.query('SELECT data FROM tasks WHERE id=$1', [req.params.id]);
+    if (cur.rows[0] && !mayEdit(req.who, cur.rows[0].data.owner)) return res.status(403).json({ error: 'You can only delete your own tasks.' });
+    await pool.query('DELETE FROM tasks WHERE id=$1', [req.params.id]); res.json({ ok: true });
+  }
   catch (e) { console.error(e); res.status(500).json({ error: 'Could not delete.' }); }
 });
 
 app.put('/api/team', requireEdit, async (req, res) => {
+  if (!req.who.admin) return res.status(403).json({ error: 'Only the admin code can change team names.' });
   const names = (Array.isArray(req.body && req.body.members) ? req.body.members : [])
     .map(n => str(n, 40)).filter(Boolean).slice(0, 4);
   if (!names.length) return res.status(400).json({ error: 'Add at least one name.' });
