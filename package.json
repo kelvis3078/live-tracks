@@ -1,0 +1,17 @@
+{
+  "name": "live-tracks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Team work tracker — Live Tracks",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
