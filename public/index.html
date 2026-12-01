@@ -93,7 +93,8 @@ textarea{min-height:88px;resize:vertical}
 .mrow{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding:4px 0}
 .mrow input[type=checkbox]{width:22px;height:22px;min-height:0;margin:auto;accent-color:var(--green)}
 .mrow .mt{font-size:15px;overflow-wrap:anywhere}
-.mrow.done .mt{color:var(--mute)}.mrow.done .mtx{text-decoration:line-through}
+.mrow.done .mt{color:var(--mute)}.mrow .mtx{display:block;min-height:40px;height:auto;padding:7px 10px;width:100%;background:var(--card);border:1.5px solid var(--line);font-size:15px;line-height:1.4;resize:none;overflow:hidden}
+.mrow.done .mtx{text-decoration:line-through;color:var(--mute)}
 .mrow .mt em{display:block;font-style:normal;font-size:12px;color:var(--mute);text-decoration:none}
 .mrow button{border:0;background:none;color:var(--mute);font-size:20px;min-height:44px;cursor:pointer}
 .madd{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;margin-top:8px}.mdue.mnew{margin:0}
@@ -248,12 +249,15 @@ function msHtml(t){
   return `<ol class="ms">${more}${li}</ol>`;
 }
 let msDraft=[];
-function drawMs(){
-  $('fMs').innerHTML=msDraft.length?msDraft.map((u,i)=>`<div class="mrow${u.done?' done':''}"><input type="checkbox" data-mi="${i}" ${u.done?'checked':''} aria-label="Mark done"><div class="mt"><span class="mtx">${esc(u.text)}</span><em>${u.done&&u.doneAt?'Done '+esc(shortDate(u.doneAt)):'Added '+esc(shortDate(u.at))}</em><span class="mdue"><span>Close by</span><input type="date" data-md="${i}" value="${esc(u.due||'')}" aria-label="Closure date"></span></div><button type="button" data-mx="${i}" aria-label="Remove milestone">×</button></div>`).join(''):'<div class="mempty">No milestones yet.</div>';
+function drawMs(){setTimeout(()=>document.querySelectorAll('#fMs .mtx').forEach(grow),0);
+  $('fMs').innerHTML=msDraft.length?msDraft.map((u,i)=>`<div class="mrow${u.done?' done':''}"><input type="checkbox" data-mi="${i}" ${u.done?'checked':''} aria-label="Mark done"><div class="mt"><textarea class="mtx" data-mt="${i}" rows="1" maxlength="300" aria-label="Milestone text">${esc(u.text)}</textarea><em>${u.done&&u.doneAt?'Done '+esc(shortDate(u.doneAt)):'Added '+esc(shortDate(u.at))}</em><span class="mdue"><span>Close by</span><input type="date" data-md="${i}" value="${esc(u.due||'')}" aria-label="Closure date"></span></div><button type="button" data-mx="${i}" aria-label="Remove milestone">×</button></div>`).join(''):'<div class="mempty">No milestones yet.</div>';
 }
 function addMs(){const v=$('fMsNew').value.trim();if(!v)return false;msDraft.push({text:v,at:Date.now(),done:false,doneAt:null,due:$('fMsDue').value});$('fMsNew').value='';$('fMsDue').value='';drawMs();return true}
 $('fMsAdd').onclick=()=>{addMs();$('fMsNew').focus()};
+$('fMs').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.mt!=null){e.preventDefault();e.target.blur()}});
 $('fMsNew').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addMs()}});
+const grow=el=>{el.style.height='auto';el.style.height=el.scrollHeight+3+'px'};
+$('fMs').addEventListener('input',e=>{if(e.target.dataset.mt!=null){msDraft[e.target.dataset.mt].text=e.target.value;grow(e.target)}});
 $('fMs').addEventListener('change',e=>{if(e.target.dataset.md!=null){msDraft[e.target.dataset.md].due=e.target.value;return}const i=e.target.dataset.mi;if(i==null)return;const u=msDraft[i];u.done=e.target.checked;u.doneAt=u.done?Date.now():null;drawMs()});
 $('fMs').addEventListener('click',e=>{const i=e.target.dataset.mx;if(i==null)return;msDraft.splice(+i,1);drawMs()});
 function linkRow(l={}){const d=document.createElement('div');d.className='lrow';d.innerHTML=`<input type="text" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-label="Link URL"><input maxlength="60" placeholder="Label (optional)" aria-label="Link label"><button type="button" aria-label="Remove link">×</button>`;d.children[0].value=l.url||'';d.children[1].value=l.label||'';d.children[2].onclick=()=>{d.remove();$('fAddLink').hidden=false};$('fLinks').appendChild(d);$('fAddLink').hidden=$('fLinks').children.length>=MAXL;return d}
@@ -379,7 +383,7 @@ $('form').addEventListener('submit',async e=>{
   const status=$('fStatus').value;
   const links=[];
   for(const r of $('fLinks').children){let url=r.children[0].value.trim();const label=r.children[1].value.trim();if(!url)continue;if(/^http:\/\//i.test(url))url='https://'+url.slice(7);else if(!/^https:\/\//i.test(url))url='https://'+url;if(!okUrl(url)){$('fErr').textContent='One of the links doesn’t look right — paste the full address.';r.children[0].focus();return}links.push({url,label})}
-  const data={title,owner:$('fOwner').value,status,due:$('fDue').value,priority:$('fPri').value,updates:msDraft,links};
+  const data={title,owner:$('fOwner').value,status,due:$('fDue').value,priority:$('fPri').value,updates:msDraft.filter(u=>String(u.text||'').trim()),links};
   $('fSave').disabled=true;
   try{await (editing?api('PUT','/api/tasks/'+encodeURIComponent(editing.id),data):api('POST','/api/tasks',data));closeAll();load()}
   catch(err){$('fErr').textContent=err.message}
